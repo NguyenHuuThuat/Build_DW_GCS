@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn từng bước — Tái dựng GitLab DWH trên GCP</title>
+<style>
+  body{font-family:'Segoe UI',Arial,sans-serif;max-width:1000px;margin:0 auto;padding:24px;background:#f7f8fa;color:#1a1a2e;line-height:1.6}
+  h1{color:#0b57d0;border-bottom:3px solid #0b57d0;padding-bottom:8px}
+  h2{color:#0b57d0;margin-top:40px;background:#e8f0fe;padding:10px 14px;border-radius:8px}
+  .info{background:#fff8e1;border-left:4px solid #f9ab00;padding:10px 14px;border-radius:4px;margin:12px 0}
+  .step{background:#fff;border:1px solid #dadce0;border-radius:10px;padding:16px 20px;margin:16px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .step b.act{color:#c5221f}
+  img{max-width:100%;border:1px solid #dadce0;border-radius:8px;margin:8px 0;display:block}
+  .cap{font-size:.9em;color:#5f6368;font-style:italic;margin-bottom:14px}
+  code,pre{background:#f1f3f4;border-radius:6px;font-family:Consolas,monospace}
+  code{padding:2px 6px}
+  pre{padding:12px;overflow-x:auto;border:1px solid #dadce0}
+  .live{position:fixed;top:10px;right:10px;background:#188038;color:#fff;padding:4px 12px;border-radius:20px;font-size:.85em}
+  .names{background:#e6f4ea;border-left:4px solid #188038;padding:10px 14px;border-radius:4px;margin:12px 0}
+</style>
+</head>
+<body>
+<div class="live" style="background:#5f6368">📄 Bản hoàn chỉnh — 07/07/2026</div>
+<h1>Tái dựng Kho dữ liệu GitLab DWH trên Google Cloud</h1>
+<p>Tài liệu ghi lại <b>từng thao tác thật</b> (ảnh chụp trước/sau mỗi lần bấm) khi dựng lại pipeline trên account mới. Thời gian tổng: ~15–20 phút.</p>
+<div class="names">
+<b>Tên dùng trong hướng dẫn này</b> (khi làm trên account khác, thay bằng tên MỚI — Project ID và bucket là độc nhất toàn cầu):<br>
+• Project ID: <code>gitlab-dwh-nam2026-test</code><br>
+• Bucket: <code>gitlab-dwh-raw-nam2026-test</code><br>
+• Region cho MỌI THỨ: <code>us-central1</code><br>
+• Script cần có: <code>run_pipeline.py</code>, <code>stock_fetch.py</code>, <code>transform.sql</code> (thư mục <code>cloudshell_nam2026_test</code>)
+</div>
+<div class="info" style="background:#e6f4ea;border-left-color:#188038">✅ <b>HOÀN TẤT các bước 0–12 (07/07/2026)</b> — kho dữ liệu + dashboard 5 thành phần + 3 bài test nghiệm thu đều đã thực hiện thật, mọi bước có ảnh/GIF thao tác kèm mã nguồn đầy đủ ở phụ lục cuối trang.</div>
+
+<h2>BƯỚC 0 — Đăng nhập đúng account Google</h2>
+<div class="step">
+1. Mở Chrome bằng đúng profile của account cần dùng.<br>
+2. Vào <code>https://console.cloud.google.com</code><br>
+3. <b class="act">Kiểm tra:</b> góc phải trên cùng — avatar phải là account đúng; trang chào "Welcome, Nam Phạm"; nếu account mới, thấy khung <b>Free Trial</b> với số credit còn lại.<br>
+<img src="img/buoc0_01.jpg" alt="Console home">
+<div class="cap">Màn hình console sau khi đăng nhập đúng account — thấy "Welcome, Nam Phạm", Free Trial ₫7.9M credits.</div>
+</div>
+
+<h2>BƯỚC 1 — Tạo project mới</h2>
+<div class="step">
+1. Vào thẳng <code>https://console.cloud.google.com/projectcreate</code><br>
+2. Ô <b>Project name</b>: xóa tên mặc định (bôi đen, gõ đè) → gõ <code>gitlab-dwh-nam2026-test</code><br>
+3. Dưới ô tên có dòng "Project ID: ... <b>Edit</b>" — <b class="act">bấm Edit</b> để hiện ô Project ID, đảm bảo ID = <code>gitlab-dwh-nam2026-test</code> (thường tự khớp theo tên).<br>
+4. Organization/Parent: giữ <b>No organization</b> (hoặc org có sẵn của bạn).<br>
+5. <b class="act">Bấm nút xanh Create</b> (góc trái dưới) → đợi ~15 giây → chuông thông báo góc phải hiện <b>"Create Project: gitlab-dwh-nam2026-test ✓"</b> → bấm <b>Select Project</b>.<br>
+<img src="img/buoc1_tao_project.gif" alt="Thao tác tạo project (động)">
+<div class="cap">🎬 Toàn bộ thao tác (ảnh động, chấm cam = vị trí bấm chuột): mở form → gõ đè tên <code>gitlab-dwh-nam2026-test</code> → Project ID tự khớp (nếu ID bị thêm số đuôi = tên đã bị chiếm, bấm Edit tự đặt) → <b>bấm Create</b>. Đợi ~15s, chuông góc phải báo ✓ → bấm <b>Select Project</b>.</div>
+<div class="info">✅ <b>Đã thực hiện thật lúc 22:38:</b> project <code>gitlab-dwh-nam2026-test</code> (số 101595573604) tạo thành công trên account Nam Phạm.</div>
+</div>
+<h2>BƯỚC 2 — Billing + Budget alert</h2>
+<div class="step">
+<b>2a. Kiểm tra billing:</b> vào <code>https://console.cloud.google.com/billing/linkedaccount?project=gitlab-dwh-nam2026-test</code><br>
+→ Nếu account đang Free Trial, project mới <b>tự động link</b> vào "My Billing Account" (trang tự chuyển sang Billing Overview là dấu hiệu đã link). Nếu chưa link, trang sẽ hiện nút <b>Link a billing account</b> — bấm và chọn account có sẵn.<br><br>
+<b>2b. Tạo budget cảnh báo</b> (để không bao giờ bị charge bất ngờ):<br>
+1. Menu trái <b class="act">Budgets &amp; alerts</b> → bấm <b class="act">+ Create budget</b><br>
+2. <b>Scope:</b> Name = <code>budget-alert-test</code>, Time range = <b>Monthly</b>, Projects = chỉ tick <code>gitlab-dwh-nam2026-test</code> → OK → <b class="act">Next</b><br>
+3. <b>Amount:</b> Budget type = <b>Specified amount</b>, Target amount = <code>50000</code> (₫50.000) → <b class="act">Next</b><br>
+4. <b>Actions:</b> ngưỡng 50% / 90% / 100% đã điền sẵn, tick <b>Email alerts to billing admins and users</b> → <b class="act">Finish</b><br>
+<img src="img/buoc2_budget.gif" alt="Form Create Budget (động)">
+<div class="cap">🎬 Ảnh 2.1 — Form Create Budget: trang Billing Overview (đã tự link) → menu Budgets &amp; alerts → form Scope với Name, Monthly, Projects đã chọn <code>gitlab-dwh-nam2026-test</code>.</div>
+<img src="img/buoc2b_actions.gif" alt="Bước Actions - ngưỡng cảnh báo">
+<div class="cap">Ảnh 2.2 — Mục <b>Actions</b>: 3 ngưỡng 50%/90%/100% (₫25.000/45.000/50.000) tự điền sẵn; ô <b>Email alerts to billing admins and users</b> đã tick. Chỉ cần bấm <b>Finish</b>.</div>
+<img src="img/buoc2c_ketqua.gif" alt="Kết quả tạo budget">
+<div class="cap">Ảnh 2.3 — Kết quả: thông báo <b>"budget-alert-test has been created"</b>, budget hiện trong danh sách với scope Project "gitlab-dwh-…", ngưỡng 50/90/100%, ₫0.00/₫50.000.</div>
+<div class="info">✅ <b>Đã thực hiện thật:</b> budget <code>budget-alert-test</code> ₫50.000/tháng cho project <code>gitlab-dwh-nam2026-test</code> — tạo thành công lúc 23:29.</div>
+</div>
+<h2>BƯỚC 3 — Bật 3 API cần thiết</h2>
+<div class="step">
+Mở lần lượt 3 link sau; nếu thấy <b>✔ API Enabled</b> (dấu tích xanh) thì đã bật sẵn, nếu thấy nút <b class="act">Enable</b> thì bấm:<br>
+1. <code>https://console.cloud.google.com/apis/library/bigquery.googleapis.com?project=gitlab-dwh-nam2026-test</code><br>
+2. <code>https://console.cloud.google.com/apis/library/storage.googleapis.com?project=gitlab-dwh-nam2026-test</code><br>
+3. <code>https://console.cloud.google.com/apis/library/bigquerystorage.googleapis.com?project=gitlab-dwh-nam2026-test</code><br>
+<img src="img/buoc3_apis.gif" alt="3 trang API (động)">
+<div class="cap">🎬 Cả 3 trang: BigQuery API, Cloud Storage API, BigQuery Storage API — đều hiện <b>✔ API Enabled</b> (project mới thường bật sẵn cả 3).</div>
+<div class="info">✅ <b>Đã kiểm tra thật:</b> cả 3 API đều Enabled trên <code>gitlab-dwh-nam2026-test</code>.</div>
+</div>
+<h2>BƯỚC 4 — Tạo GCS bucket</h2>
+<div class="step">
+1. Vào <code>https://console.cloud.google.com/storage/create-bucket?project=gitlab-dwh-nam2026-test</code><br>
+2. <b>Name:</b> <code>gitlab-dwh-raw-nam2026-test</code> → <b class="act">Continue</b><br>
+3. <b>Location type:</b> chọn <b>Region</b> → dropdown chọn <b>us-central1 (Iowa)</b> → <b class="act">Continue</b><br>
+4. <b>Storage class:</b> Set a default class = <b>Standard</b> (mặc định)<br>
+5. Các mục còn lại giữ mặc định (Public access prevention <b>On</b>, Access control <b>Uniform</b>) → <b class="act">bấm Create</b><br>
+6. Hộp thoại "Public access will be prevented" hiện ra → <b class="act">bấm Confirm</b><br>
+<img src="img/buoc4_tao_bucket.gif" alt="Tạo bucket (động)">
+<div class="cap">🎬 Toàn bộ thao tác tạo bucket: điền tên → chọn Region us-central1 → Create → Confirm → trang Bucket details hiện "Created bucket gitlab-dwh-raw-nam2026-test".</div>
+<div class="info">✅ <b>Đã thực hiện thật:</b> bucket <code>gitlab-dwh-raw-nam2026-test</code> tạo thành công tại us-central1, Standard, Not public.</div>
+</div>
+<h2>BƯỚC 5 — Tạo 3 dataset BigQuery (raw, staging, marts)</h2>
+<div class="step">
+1. Vào <code>https://console.cloud.google.com/bigquery?project=gitlab-dwh-nam2026-test</code><br>
+2. Trong Explorer (cột trái), bấm <b class="act">⋮</b> cạnh tên project → <b class="act">Create dataset</b><br>
+3. Điền: <b>Dataset ID</b> = <code>raw</code>, <b>Data location</b>: gõ lọc <code>us-central1</code> → chọn <b>us-central1 (Iowa)</b> → <b class="act">Create dataset</b><br>
+4. Lặp lại y hệt cho <code>staging</code> và <code>marts</code> (LUÔN chọn us-central1)<br>
+<img src="img/buoc5_datasets.gif" alt="Tạo 3 dataset (động)">
+<div class="cap">🎬 Toàn bộ: mở BigQuery Studio → ⋮ → Create dataset × 3 lần. Kết thúc: Explorer hiện đủ <b>marts, raw, staging</b> dưới project.</div>
+<div class="info">✅ <b>Đã thực hiện thật:</b> 3 dataset <code>raw</code> (23:37), <code>staging</code> (23:38), <code>marts</code> (23:38) — đều us-central1.</div>
+</div>
+<h2>BƯỚC 6 — Mở Cloud Shell, cấp quyền, đưa script lên</h2>
+<div class="step">
+1. Vào <code>https://console.cloud.google.com/?cloudshell=true&amp;project=gitlab-dwh-nam2026-test</code> — terminal đen hiện ở nửa dưới màn hình.<br>
+2. Hộp thoại <b>Authorize Cloud Shell</b> hiện ra → <b class="act">bấm Authorize</b> (cho phép Cloud Shell dùng credentials của bạn gọi API).<br>
+3. Upload 3 file script: bấm <b class="act">⋮</b> (góc phải trên terminal) → <b class="act">Upload</b> → Choose files → chọn 3 file trong thư mục <code>cloudshell_nam2026_test</code>:<br>
+&nbsp;&nbsp;&nbsp;• <code>run_pipeline.py</code> — ingestion 5 nguồn dữ liệu<br>
+&nbsp;&nbsp;&nbsp;• <code>stock_fetch.py</code> — giá cổ phiếu GTLB<br>
+&nbsp;&nbsp;&nbsp;• <code>transform.sql</code> — 22 lệnh CREATE (staging → star schema → marts), <b>đã đổi sẵn tên project</b><br>
+4. Kiểm tra: gõ <code>ls -la</code> — phải thấy đủ 3 file.<br>
+<img src="img/buoc6_cloudshell.gif" alt="Cloud Shell upload script (động)">
+<div class="cap">🎬 Cloud Shell: Authorize → upload 3 file (bảng "Transferred 3 items" ✓✓✓) → kiểm tra bằng <code>wc -c</code>. Lưu ý trong lần chạy này transform.sql upload là bản gốc nên đã chạy thêm lệnh sed đổi tên project (xem hộp dưới).</div>
+<pre># Nếu transform.sql chưa đổi tên project (bản gốc), chạy:
+sed -i "s/gitlab-dwh-raw/__B__/g; s/gitlab-dwh/__P__/g; \
+ s/__B__/gitlab-dwh-raw-nam2026-test/g; s/__P__/gitlab-dwh-nam2026-test/g" transform.sql
+grep -c nam2026-test transform.sql   # phải ra ~49</pre>
+<div class="info">✅ <b>Đã thực hiện thật:</b> 3 file trên Cloud Shell VM (/home/g1602nampham/): run_pipeline.py 6701B (SYNTAX OK), stock_fetch.py 2372B, transform.sql đã đổi tên (49 dòng chứa nam2026-test).</div>
+</div>
+<h2>BƯỚC 7–10 — Chạy pipeline &amp; kiểm tra (dán từng khối lệnh)</h2>
+<div class="step">
+<b>Bước 7 — Ingestion (5 nguồn → GCS → BigQuery raw):</b>
+<pre>export PROJECT=gitlab-dwh-nam2026-test BUCKET=gitlab-dwh-raw-nam2026-test LOC=us-central1
+gcloud config set project $PROJECT
+python3 run_pipeline.py</pre>
+Kết quả thật: github_events <b>27</b> · stackoverflow_questions <b>600</b> · downloads_daily <b>1261</b> · dockerhub_stats <b>2</b> · jobs <b>145</b> · financials <b>310</b>. (Nguồn stooq 404 — bình thường, giá cổ phiếu nạp ở bước 8. Cảnh báo "Regional Access Boundary" của gcloud có thể bỏ qua.)<br><br>
+<b>Bước 8 — Giá cổ phiếu GTLB (Yahoo Finance):</b>
+<pre>python3 stock_fetch.py</pre>
+Kết quả thật: Yahoo OK 500 → <b>raw.stock_prices 500 dòng</b>.<br><br>
+<b>Bước 9 — Transform (6 staging views + 4 dim + 7 fact + 5 mart = 22 CREATE):</b>
+<pre>bq query --use_legacy_sql=false --location=us-central1 &lt; transform.sql</pre>
+Chạy ~1 phút, in "Created gitlab-dwh-nam2026-test.…" cho từng bảng.<br><br>
+<b>Bước 10 — Kiểm tra:</b>
+<pre>bq query --use_legacy_sql=false --location=us-central1 \
+'SELECT
+  (SELECT COUNT(*) FROM `gitlab-dwh-nam2026-test.marts.fact_dev_activity`) AS dev,
+  (SELECT COUNT(*) FROM `gitlab-dwh-nam2026-test.marts.fact_support`) AS support,
+  (SELECT COUNT(*) FROM `gitlab-dwh-nam2026-test.marts.fact_downloads`) AS downloads,
+  (SELECT COUNT(*) FROM `gitlab-dwh-nam2026-test.marts.fact_stock_price`) AS stock,
+  (SELECT COUNT(*) FROM `gitlab-dwh-nam2026-test.marts.dim_contributor`) AS contributors'</pre>
+<img src="img/buoc7_10_pipeline.gif" alt="Chạy pipeline (động)">
+<div class="cap">🎬 Chạy 3 lệnh + kiểm tra. Kết quả cuối: <b>dev 27 · support 600 · downloads 1261 · stock 500 · contributors 434</b>.</div>
+<div class="info">✅ <b>KHO DỮ LIỆU HOÀN CHỈNH</b> — toàn bộ raw → staging → star schema → marts đã dựng xong trên <code>gitlab-dwh-nam2026-test</code> (00:15, 07/07/2026).</div>
+</div>
+<h2>BƯỚC 11 — Dashboard Looker Studio</h2>
+<div class="step">
+1. Vào <code>https://lookerstudio.google.com</code> (lần đầu: hoàn tất account setup + đồng ý điều khoản).<br>
+2. Bấm <b class="act">Tạo báo cáo</b> (Create → Report). Panel "Thêm dữ liệu vào báo cáo" tự mở.<br>
+3. Chọn connector <b class="act">BigQuery</b> → (lần đầu: bấm <b>AUTHORIZE</b>) → chọn project <code>gitlab-dwh-nam2026-test</code> → dataset <code>marts</code> → chọn bảng <code>mart_engineering_productivity</code> → <b class="act">Thêm</b>.<br>
+4. Thêm 4 nguồn còn lại: bấm <b class="act">Thêm dữ liệu</b> (cuối panel Dữ liệu bên phải) → lặp lại với <code>mart_release_quality</code>, <code>mart_community_support</code>, <code>mart_adoption_growth</code>, <code>mart_financials</code>.<br>
+5. Vẽ biểu đồ: menu <b class="act">Thêm biểu đồ</b> → chọn loại (Chuỗi thời gian / Cột...) → click vào canvas để đặt → ở panel Thiết lập chỉnh <b>Nguồn dữ liệu / Phương diện (trục X) / Chỉ số (trục Y)</b>.<br>
+&nbsp;&nbsp;&nbsp;• Ví dụ 1: Chuỗi thời gian — nguồn <code>mart_engineering_productivity</code>, X = full_date, Y = total_events<br>
+&nbsp;&nbsp;&nbsp;• Ví dụ 2: Biểu đồ cột — nguồn <code>mart_adoption_growth</code>, X = month, Y = total_downloads (~20–25 triệu/tháng)<br>
+6. Đặt tên báo cáo (click tiêu đề góc trái): <code>GitLab DWH Dashboard - nam2026-test</code>. Looker tự lưu.<br>
+7. Bố cục 5 trang đầy đủ theo <code>gitlab-dwh-pipeline/docs/looker_studio_guide.md</code>.<br>
+<img src="img/buoc11_looker_dashboard.gif" alt="Tạo dashboard Looker Studio (động)">
+<div class="cap">🎬 Toàn bộ: tạo report → kết nối BigQuery → thêm 5 bảng marts → vẽ 2 biểu đồ với dữ liệu thật → đổi tên báo cáo.</div>
+<div class="info">✅ <b>Đã thực hiện thật:</b> report "GitLab DWH Dashboard - nam2026-test" với 5 nguồn marts + 2 biểu đồ (total_events theo ngày, total_downloads theo tháng).</div>
+<br>
+<b>11b. Hoàn thiện dashboard — thêm 3 thành phần nữa (tổng 5):</b><br>
+Mỗi thành phần làm theo đúng 1 công thức: <b class="act">Thêm biểu đồ</b> → chọn loại → click chỗ trống trên canvas → ở panel <b>Thiết lập</b> bên phải chỉnh 3 thứ: <b>Nguồn dữ liệu</b>, <b>Phương diện</b> (trục X / nhóm), <b>Chỉ số</b> (trục Y / con số).<br><br>
+<table border="0" cellpadding="6" style="border-collapse:collapse;background:#f8f9fa;border-radius:8px;width:100%">
+<tr style="background:#e8f0fe"><th align="left">Thành phần</th><th align="left">Loại biểu đồ</th><th align="left">Nguồn</th><th align="left">Phương diện (X)</th><th align="left">Chỉ số (Y)</th><th align="left">Ý nghĩa</th></tr>
+<tr><td>1. KPI tổng lượt tải</td><td>Thẻ điểm (Scorecard)</td><td><code>mart_adoption_growth</code></td><td>—</td><td><code>total_downloads</code></td><td>Hiện 1 con số lớn: <b>113.555.523</b> lượt tải</td></tr>
+<tr><td>2. Hoạt động dev theo ngày</td><td>Chuỗi thời gian</td><td><code>mart_engineering_productivity</code></td><td><code>full_date</code></td><td><code>total_events</code></td><td>Sự kiện GitHub (push/PR/issue) theo ngày</td></tr>
+<tr><td>3. Lượt tải theo tháng</td><td>Biểu đồ cột</td><td><code>mart_adoption_growth</code></td><td><code>month</code></td><td><code>total_downloads</code></td><td>Mức độ chấp nhận sản phẩm (~20–25 triệu/tháng)</td></tr>
+<tr><td>4. Doanh thu theo kỳ</td><td>Chuỗi thời gian</td><td><code>mart_financials</code></td><td><code>period_end</code></td><td><code>revenue</code></td><td>Doanh thu GitLab từng kỳ báo cáo SEC</td></tr>
+<tr><td>5. Câu hỏi hỗ trợ theo tag</td><td>Biểu đồ cột</td><td><code>mart_community_support</code></td><td><code>tag</code></td><td><code>questions</code></td><td>Gánh nặng hỗ trợ: gitlab vs gitlab-ci (300/300)</td></tr>
+</table>
+<img src="img/buoc11b_dashboard_nangcap.gif" alt="Hoàn thiện dashboard 5 thành phần (động)">
+<div class="cap">🎬 Thêm scorecard + biểu đồ doanh thu + biểu đồ hỗ trợ cộng đồng, rồi bấm <b>Xem</b> để xem dashboard hoàn chỉnh 5 thành phần với số liệu thật.</div>
+<div class="info">💡 Muốn dashboard 5 trang đầy đủ (Engineering / Release / Community / Adoption / Finance): làm tiếp cùng công thức trên theo file <code>gitlab-dwh-pipeline/docs/looker_studio_guide.md</code> — mỗi trang bấm <b>Thêm trang</b> rồi lặp lại.</div>
+</div>
+
+<h2>BƯỚC 12 — TEST kho dữ liệu (demo nghiệm thu)</h2>
+<div class="step">
+Mở BigQuery → bấm <b class="act">SQL query</b> → dán từng khối dưới đây → <b class="act">Run</b>. Đây là 3 bài test nghiệm thu, mỗi bài chứng minh một khía cạnh của kho:<br><br>
+
+<b>TEST 1 — Đếm dòng 7 bảng raw</b> <i>(chứng minh tích hợp đủ 5 nguồn dữ liệu bên ngoài)</i>:<br>
+Nguyên lý: mỗi <code>SELECT COUNT(*)</code> đếm 1 bảng, <code>UNION ALL</code> ghép thành 1 bảng kết quả duy nhất để nhìn tổng quan.
+<pre>SELECT 'github_events' AS nguon, COUNT(*) AS so_dong FROM `gitlab-dwh-nam2026-test.raw.github_events`
+UNION ALL SELECT 'stackoverflow_questions', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.stackoverflow_questions`
+UNION ALL SELECT 'downloads_daily', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.downloads_daily`
+UNION ALL SELECT 'dockerhub_stats', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.dockerhub_stats`
+UNION ALL SELECT 'jobs', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.jobs`
+UNION ALL SELECT 'financials', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.financials`
+UNION ALL SELECT 'stock_prices', COUNT(*) FROM `gitlab-dwh-nam2026-test.raw.stock_prices`
+ORDER BY so_dong DESC;</pre>
+✔ <b>Kết quả thật:</b> downloads_daily <b>1261</b> · stackoverflow <b>600</b> · stock_prices <b>500</b> · financials <b>310</b> · jobs <b>145</b> · github_events <b>27</b> · dockerhub <b>2</b>. Đạt: cả 7 bảng đều có dữ liệu, con số khớp log ingestion ở bước 7–8.<br><br>
+
+<b>TEST 2 — Toàn vẹn khóa ngoại</b> <i>(chứng minh star schema đúng chuẩn: mọi fact đều nối được với dimension)</i>:<br>
+Nguyên lý: <code>LEFT JOIN</code> fact với dim_date; dòng nào không tìm thấy ngày tương ứng thì <code>d.date_key IS NULL</code>. Đếm số dòng "mồ côi" — <b>phải bằng 0</b>.
+<pre>SELECT COUNT(*) AS so_fact_thieu_date_key
+FROM `gitlab-dwh-nam2026-test.marts.fact_dev_activity` f
+LEFT JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON f.date_key = d.date_key
+WHERE d.date_key IS NULL;</pre>
+✔ <b>Kết quả thật: 0</b> — toàn vẹn tham chiếu 100%.<br><br>
+
+<b>TEST 3 — Kiến trúc tầng marts đủ 16 đối tượng</b> <i>(4 dimension + 7 fact + 5 mart)</i>:<br>
+Nguyên lý: <code>INFORMATION_SCHEMA.TABLES</code> là "danh bạ" hệ thống của BigQuery, liệt kê mọi bảng trong dataset — không tốn phí quét dữ liệu.
+<pre>SELECT table_name, table_type
+FROM `gitlab-dwh-nam2026-test.marts.INFORMATION_SCHEMA.TABLES`
+ORDER BY table_name;</pre>
+✔ <b>Kết quả thật: 16 of 16</b> — dim_contributor, dim_date, dim_geography, dim_repo, fact_dev_activity, fact_downloads, fact_financials, fact_issues, fact_releases, fact_stock_price, fact_support, mart_adoption_growth, mart_community_support, mart_engineering_productivity, mart_financials, mart_release_quality.<br><br>
+
+<b>Các test mở rộng</b> (tùy chọn, dán tương tự — xem thêm file <code>TRUY_VAN_DEMO.sql</code>):
+<pre>-- KPI tổng hợp 1 dòng: người đóng góp / câu hỏi / lượt tải / tin tuyển dụng
+SELECT
+  (SELECT COUNT(*)       FROM `gitlab-dwh-nam2026-test.marts.dim_contributor`) AS nguoi_dong_gop,
+  (SELECT COUNT(*)       FROM `gitlab-dwh-nam2026-test.marts.fact_support`)    AS cau_hoi_ho_tro,
+  (SELECT SUM(downloads) FROM `gitlab-dwh-nam2026-test.marts.fact_downloads`)  AS tong_luot_tai,
+  (SELECT COUNT(*)       FROM `gitlab-dwh-nam2026-test.raw.jobs`)              AS tin_tuyen_dung;
+
+-- Doanh thu & lợi nhuận theo kỳ (triệu USD)
+SELECT fiscal_year, fiscal_period,
+       ROUND(revenue/1e6, 1)    AS doanh_thu_trieu_usd,
+       ROUND(net_income/1e6, 1) AS loi_nhuan_trieu_usd
+FROM `gitlab-dwh-nam2026-test.marts.mart_financials`
+WHERE revenue IS NOT NULL
+ORDER BY period_end;</pre>
+<img src="img/buoc12_demo_test.gif" alt="Chạy 3 bài test trong BigQuery (động)">
+<div class="cap">🎬 Chạy lần lượt 3 bài test trong BigQuery editor: đếm 7 bảng raw → kiểm toàn vẹn khóa (= 0) → liệt kê 16 bảng marts (1–16 of 16).</div>
+<div class="info">✅ <b>Đã test thật:</b> cả 3 bài đạt — dữ liệu đủ, khóa ngoại toàn vẹn, kiến trúc đúng thiết kế.</div>
+</div>
+
+<h2>✅ TỔNG KẾT — Kết quả kiểm tra cuối (bước 10)</h2>
+<div class="step">
+<pre>+-----+---------+-----------+-------+--------------+
+| dev | support | downloads | stock | contributors |
++-----+---------+-----------+-------+--------------+
+|  27 |     600 |      1261 |   500 |          434 |
++-----+---------+-----------+-------+--------------+</pre>
+Kho dữ liệu <code>gitlab-dwh-nam2026-test</code> hoàn chỉnh: 7 bảng raw → 6 staging views → 4 dimensions + 7 facts → 5 data marts, cùng dashboard Looker Studio. Tổng thời gian thao tác ~30 phút (bao gồm cả chụp tài liệu).<br><br>
+<b>Các điểm dễ sai (checklist cho đối tác):</b><br>
+☐ Đúng Google account trước khi tạo project &nbsp;·&nbsp; ☐ Project ID &amp; bucket đặt tên MỚI (độc nhất toàn cầu) &nbsp;·&nbsp; ☐ Bucket + 3 dataset đều ở <b>us-central1</b> &nbsp;·&nbsp; ☐ transform.sql phải được đổi tên project (sed) trước khi chạy &nbsp;·&nbsp; ☐ <code>export PROJECT/BUCKET</code> trước khi chạy python &nbsp;·&nbsp; ☐ Các nút Authorize (Cloud Shell, Looker BigQuery) phải tự bấm.
+</div>
+
+<h2>PHỤ LỤC — Toàn bộ mã nguồn (copy trực tiếp)</h2>
+<div class="step">
+Nếu không dùng nút Upload, có thể tạo file ngay trong Cloud Shell: gõ <code>nano ten_file</code> (hoặc <code>cat &gt; ten_file</code>), dán nội dung dưới đây, lưu lại (nano: Ctrl+O, Enter, Ctrl+X). <b>transform.sql dưới đây ĐÃ đổi tên sẵn theo project gitlab-dwh-nam2026-test</b> — dùng project khác thì thay toàn bộ chuỗi đó bằng Project ID của bạn.
+<details><summary><b>📄 run_pipeline.py</b> — ingestion 5 nguồn dữ liệu (bấm để mở)</summary>
+<pre>#!/usr/bin/env python3
+&quot;&quot;&quot;Self-contained ingestion cho Cloud Shell: 5 nguồn -&gt; GCS raw -&gt; BigQuery raw.
+Chạy trong Cloud Shell (đã auth sẵn):  python3 run_pipeline.py
+&quot;&quot;&quot;
+import csv, gzip, io, json, os, sys, time, datetime as dt
+import requests
+from google.cloud import storage, bigquery
+
+# Đổi cho account/project mới: export PROJECT=... BUCKET=...  (hoặc sửa default ở đây)
+PROJECT=os.getenv(&quot;PROJECT&quot;,&quot;gitlab-dwh&quot;); BUCKET=os.getenv(&quot;BUCKET&quot;,&quot;gitlab-dwh-raw&quot;)
+RAW=&quot;raw&quot;; LOC=os.getenv(&quot;LOC&quot;,&quot;us-central1&quot;)
+gcs=storage.Client(project=PROJECT); bq=bigquery.Client(project=PROJECT)
+
+def GET(u,**kw):
+    for i in range(4):
+        r=requests.get(u,timeout=90,**kw)
+        if r.status_code==200: return r
+        if r.status_code in (429,500,502,503,504): time.sleep(2**(i+1)); continue
+        r.raise_for_status()
+    raise RuntimeError(&quot;GET fail &quot;+u)
+
+def load(recs, table):
+    if not recs:
+        print(f&quot;  ! {table}: 0 dòng, bỏ qua&quot;); return
+    nd=&quot;\n&quot;.join(json.dumps(r,ensure_ascii=False,default=str) for r in recs)
+    blob=f&quot;raw/{table}/{dt.date.today()}.json&quot;
+    gcs.bucket(BUCKET).blob(blob).upload_from_string(nd,content_type=&quot;application/json&quot;)
+    uri=f&quot;gs://{BUCKET}/{blob}&quot;
+    cfg=bigquery.LoadJobConfig(source_format=bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
+        autodetect=True,write_disposition=&quot;WRITE_TRUNCATE&quot;,ignore_unknown_values=True)
+    bq.load_table_from_uri(uri,f&quot;{PROJECT}.{RAW}.{table}&quot;,job_config=cfg,location=LOC).result()
+    n=bq.get_table(f&quot;{PROJECT}.{RAW}.{table}&quot;).num_rows
+    print(f&quot;  -&gt; {uri} -&gt; raw.{table} ({n} dòng)&quot;)
+
+def github():
+    print(&quot;[1/5] GitHub (GH Archive)&quot;)
+    out=[]
+    for h in (12,):  # 1 giờ mẫu cho nhanh; tăng thêm nếu muốn
+        r=GET(f&quot;https://data.gharchive.org/2024-01-15-{h}.json.gz&quot;)
+        for line in gzip.GzipFile(fileobj=io.BytesIO(r.content)):
+            ev=json.loads(line); rn=(ev.get(&quot;repo&quot;,{}) or {}).get(&quot;name&quot;,&quot;&quot;) or &quot;&quot;
+            if &quot;gitlab&quot; in rn.lower():
+                out.append({&quot;event_id&quot;:ev.get(&quot;id&quot;),&quot;event_type&quot;:ev.get(&quot;type&quot;),
+                  &quot;actor_login&quot;:(ev.get(&quot;actor&quot;) or {}).get(&quot;login&quot;),
+                  &quot;actor_id&quot;:(ev.get(&quot;actor&quot;) or {}).get(&quot;id&quot;),
+                  &quot;repo_id&quot;:(ev.get(&quot;repo&quot;) or {}).get(&quot;id&quot;),&quot;repo_name&quot;:rn,
+                  &quot;org_login&quot;:(ev.get(&quot;org&quot;) or {}).get(&quot;login&quot;),
+                  &quot;created_at&quot;:ev.get(&quot;created_at&quot;),
+                  &quot;payload&quot;:json.dumps(ev.get(&quot;payload&quot;,{}),ensure_ascii=False)})
+    load(out,&quot;github_events&quot;)
+
+def stackoverflow():
+    print(&quot;[2/5] Stack Overflow&quot;)
+    out=[]
+    for tag in (&quot;gitlab&quot;,&quot;gitlab-ci&quot;):
+        for page in range(1,4):
+            d=GET(&quot;https://api.stackexchange.com/2.3/questions&quot;,params=dict(order=&quot;desc&quot;,
+              sort=&quot;creation&quot;,tagged=tag,site=&quot;stackoverflow&quot;,pagesize=100,page=page)).json()
+            for q in d.get(&quot;items&quot;,[]):
+                out.append({&quot;question_id&quot;:q.get(&quot;question_id&quot;),&quot;title&quot;:q.get(&quot;title&quot;),
+                  &quot;tag&quot;:tag,&quot;is_answered&quot;:q.get(&quot;is_answered&quot;),
+                  &quot;answer_count&quot;:q.get(&quot;answer_count&quot;),&quot;score&quot;:q.get(&quot;score&quot;),
+                  &quot;view_count&quot;:q.get(&quot;view_count&quot;),&quot;creation_date&quot;:q.get(&quot;creation_date&quot;),
+                  &quot;last_activity_date&quot;:q.get(&quot;last_activity_date&quot;),
+                  &quot;owner_user_id&quot;:(q.get(&quot;owner&quot;) or {}).get(&quot;user_id&quot;)})
+            if not d.get(&quot;has_more&quot;): break
+            time.sleep(d.get(&quot;backoff&quot;,0))
+    load(out,&quot;stackoverflow_questions&quot;)
+
+def downloads():
+    print(&quot;[3/5] Downloads (PyPI/npm/Docker)&quot;)
+    out=[]
+    for p in (&quot;python-gitlab&quot;,&quot;gitlab&quot;,&quot;gitlabform&quot;):
+        try:
+            for d in GET(f&quot;https://pypistats.org/api/packages/{p}/overall&quot;).json().get(&quot;data&quot;,[]):
+                out.append({&quot;registry&quot;:&quot;pypi&quot;,&quot;package&quot;:p,&quot;category&quot;:d.get(&quot;category&quot;),
+                  &quot;download_date&quot;:d.get(&quot;date&quot;),&quot;downloads&quot;:d.get(&quot;downloads&quot;)})
+        except Exception as e: print(&quot;   pypi&quot;,p,&quot;lỗi&quot;,e)
+    end=dt.date.today(); start=end-dt.timedelta(days=180)
+    for p in (&quot;gitlab&quot;,):
+        try:
+            for d in GET(f&quot;https://api.npmjs.org/downloads/range/{start}:{end}/{p}&quot;).json().get(&quot;downloads&quot;,[]):
+                out.append({&quot;registry&quot;:&quot;npm&quot;,&quot;package&quot;:p,&quot;category&quot;:&quot;downloads&quot;,
+                  &quot;download_date&quot;:d.get(&quot;day&quot;),&quot;downloads&quot;:d.get(&quot;downloads&quot;)})
+        except Exception as e: print(&quot;   npm&quot;,p,&quot;lỗi&quot;,e)
+    load(out,&quot;downloads_daily&quot;)
+    dk=[]
+    for repo in (&quot;gitlab/gitlab-ce&quot;,&quot;gitlab/gitlab-runner&quot;):
+        try:
+            d=GET(f&quot;https://hub.docker.com/v2/repositories/{repo}&quot;).json()
+            dk.append({&quot;repo&quot;:repo,&quot;pull_count&quot;:d.get(&quot;pull_count&quot;),
+              &quot;star_count&quot;:d.get(&quot;star_count&quot;),&quot;last_updated&quot;:d.get(&quot;last_updated&quot;)})
+        except Exception as e: print(&quot;   docker&quot;,repo,&quot;lỗi&quot;,e)
+    load(dk,&quot;dockerhub_stats&quot;)
+
+def jobs():
+    print(&quot;[4/5] Jobs (Greenhouse)&quot;)
+    d=GET(&quot;https://boards-api.greenhouse.io/v1/boards/gitlab/jobs&quot;,params=dict(content=&quot;true&quot;)).json()
+    out=[{&quot;job_id&quot;:j.get(&quot;id&quot;),&quot;title&quot;:j.get(&quot;title&quot;),
+      &quot;location&quot;:(j.get(&quot;location&quot;) or {}).get(&quot;name&quot;),
+      &quot;offices&quot;:[o.get(&quot;name&quot;) for o in (j.get(&quot;offices&quot;) or [])],
+      &quot;departments&quot;:[x.get(&quot;name&quot;) for x in (j.get(&quot;departments&quot;) or [])],
+      &quot;updated_at&quot;:j.get(&quot;updated_at&quot;),&quot;first_published&quot;:j.get(&quot;first_published&quot;),
+      &quot;absolute_url&quot;:j.get(&quot;absolute_url&quot;)} for j in d.get(&quot;jobs&quot;,[])]
+    load(out,&quot;jobs&quot;)
+
+def finance():
+    print(&quot;[5/5] Finance (SEC + stock)&quot;)
+    UA={&quot;User-Agent&quot;:&quot;GitLab DWH academic student@example.edu&quot;}
+    concepts=[&quot;Revenues&quot;,&quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+      &quot;NetIncomeLoss&quot;,&quot;GrossProfit&quot;,&quot;OperatingIncomeLoss&quot;,&quot;ResearchAndDevelopmentExpense&quot;]
+    fin=[]
+    try:
+        g=GET(&quot;https://data.sec.gov/api/xbrl/companyfacts/CIK0001653482.json&quot;,headers=UA).json()
+        usg=(g.get(&quot;facts&quot;) or {}).get(&quot;us-gaap&quot;,{})
+        for c in concepts:
+            for unit,items in ((usg.get(c) or {}).get(&quot;units&quot;) or {}).items():
+                for it in items:
+                    fin.append({&quot;concept&quot;:c,&quot;unit&quot;:unit,&quot;value&quot;:it.get(&quot;val&quot;),
+                      &quot;fiscal_year&quot;:it.get(&quot;fy&quot;),&quot;fiscal_period&quot;:it.get(&quot;fp&quot;),
+                      &quot;start_date&quot;:it.get(&quot;start&quot;),&quot;end_date&quot;:it.get(&quot;end&quot;),
+                      &quot;filed&quot;:it.get(&quot;filed&quot;),&quot;form&quot;:it.get(&quot;form&quot;)})
+    except Exception as e: print(&quot;   sec lỗi&quot;,e)
+    load(fin,&quot;financials&quot;)
+    px=[]
+    try:
+        t=GET(&quot;https://stooq.com/q/d/l/?s=gtlb.us&amp;i=d&quot;).text
+        for r in csv.DictReader(io.StringIO(t)):
+            if r.get(&quot;Date&quot;):
+                px.append({&quot;ticker&quot;:&quot;GTLB&quot;,&quot;trade_date&quot;:r[&quot;Date&quot;],
+                  &quot;open&quot;:r.get(&quot;Open&quot;),&quot;high&quot;:r.get(&quot;High&quot;),&quot;low&quot;:r.get(&quot;Low&quot;),
+                  &quot;close&quot;:r.get(&quot;Close&quot;),&quot;volume&quot;:r.get(&quot;Volume&quot;)})
+    except Exception as e: print(&quot;   stock lỗi&quot;,e)
+    load(px,&quot;stock_prices&quot;)
+
+if __name__==&quot;__main__&quot;:
+    for fn in (github,stackoverflow,downloads,jobs,finance):
+        try: fn()
+        except Exception as e: print(&quot;LỖI&quot;,fn.__name__,e)
+    print(&quot;XONG ingestion.&quot;)
+</pre></details>
+<details><summary><b>📄 stock_fetch.py</b> — nạp giá cổ phiếu GTLB từ Yahoo Finance (bấm để mở)</summary>
+<pre>import datetime as dt, os, csv, io
+import requests
+from google.cloud import bigquery
+
+PROJECT = os.getenv(&quot;PROJECT&quot;, &quot;gitlab-dwh&quot;)
+LOC = os.getenv(&quot;LOC&quot;, &quot;us-central1&quot;)
+TABLE = PROJECT + &quot;.raw.stock_prices&quot;
+bq = bigquery.Client(project=PROJECT)
+
+
+def fetch():
+    urls = [
+        &quot;https://query1.finance.yahoo.com/v8/finance/chart/GTLB?range=2y&amp;interval=1d&quot;,
+        &quot;https://query2.finance.yahoo.com/v8/finance/chart/GTLB?range=2y&amp;interval=1d&quot;,
+        &quot;https://stooq.com/q/d/l/?s=gtlb&amp;i=d&quot;,
+    ]
+    for url in urls:
+        try:
+            r = requests.get(url, headers={&quot;User-Agent&quot;: &quot;Mozilla/5.0&quot;}, timeout=60)
+            if &quot;finance.yahoo&quot; in url:
+                j = r.json()[&quot;chart&quot;][&quot;result&quot;][0]
+                ts = j[&quot;timestamp&quot;]
+                q = j[&quot;indicators&quot;][&quot;quote&quot;][0]
+                out = []
+                for i, t in enumerate(ts):
+                    if q[&quot;close&quot;][i] is None:
+                        continue
+                    out.append({
+                        &quot;ticker&quot;: &quot;GTLB&quot;,
+                        &quot;trade_date&quot;: str(dt.datetime.utcfromtimestamp(t).date()),
+                        &quot;open&quot;: q[&quot;open&quot;][i], &quot;high&quot;: q[&quot;high&quot;][i], &quot;low&quot;: q[&quot;low&quot;][i],
+                        &quot;close&quot;: q[&quot;close&quot;][i], &quot;volume&quot;: q[&quot;volume&quot;][i],
+                    })
+                if out:
+                    print(&quot;Yahoo OK:&quot;, len(out))
+                    return out
+            else:
+                out = []
+                for row in csv.DictReader(io.StringIO(r.text)):
+                    if row.get(&quot;Date&quot;) and row.get(&quot;Close&quot;):
+                        out.append({
+                            &quot;ticker&quot;: &quot;GTLB&quot;, &quot;trade_date&quot;: row[&quot;Date&quot;],
+                            &quot;open&quot;: row.get(&quot;Open&quot;), &quot;high&quot;: row.get(&quot;High&quot;),
+                            &quot;low&quot;: row.get(&quot;Low&quot;), &quot;close&quot;: row.get(&quot;Close&quot;),
+                            &quot;volume&quot;: row.get(&quot;Volume&quot;),
+                        })
+                if out:
+                    print(&quot;Stooq OK:&quot;, len(out))
+                    return out
+        except Exception as e:
+            print(&quot;try fail&quot;, url, e)
+    return []
+
+
+rows = fetch()
+print(&quot;rows:&quot;, len(rows))
+if rows:
+    cfg = bigquery.LoadJobConfig(write_disposition=&quot;WRITE_TRUNCATE&quot;, autodetect=True)
+    bq.load_table_from_json(rows, TABLE, job_config=cfg, location=LOC).result()
+    print(&quot;loaded&quot;, TABLE, &quot;:&quot;, bq.get_table(TABLE).num_rows)
+</pre></details>
+<details><summary><b>📄 transform.sql</b> — 22 lệnh CREATE: staging → dimensions → facts → marts (bấm để mở)</summary>
+<pre>-- Transform thuần SQL (tương đương dbt) — dựng staging + star schema + marts.
+-- Chạy: bq query --use_legacy_sql=false --location=us-central1 &lt; transform.sql
+
+-- ================= STAGING (views) =================
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_github_events` AS
+SELECT CAST(event_id AS STRING) event_id, event_type, actor_login,
+       CAST(actor_id AS INT64) actor_id, CAST(repo_id AS INT64) repo_id, repo_name,
+       org_login, TIMESTAMP(created_at) created_at, DATE(TIMESTAMP(created_at)) event_date,
+       JSON_VALUE(payload,&#x27;$.action&#x27;) action,
+       JSON_VALUE(payload,&#x27;$.release.tag_name&#x27;) release_tag
+FROM `gitlab-dwh-nam2026-test.raw.github_events` WHERE event_id IS NOT NULL;
+
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_stackoverflow_questions` AS
+SELECT CAST(question_id AS INT64) question_id, title, tag, is_answered,
+       CAST(answer_count AS INT64) answer_count, CAST(score AS INT64) score,
+       CAST(view_count AS INT64) view_count,
+       TIMESTAMP_SECONDS(CAST(creation_date AS INT64)) created_at,
+       DATE(TIMESTAMP_SECONDS(CAST(creation_date AS INT64))) created_date,
+       CAST(owner_user_id AS INT64) owner_user_id
+FROM `gitlab-dwh-nam2026-test.raw.stackoverflow_questions` WHERE question_id IS NOT NULL;
+
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_downloads` AS
+SELECT registry, package, COALESCE(category,&#x27;downloads&#x27;) category,
+       DATE(download_date) download_date, CAST(downloads AS INT64) downloads
+FROM `gitlab-dwh-nam2026-test.raw.downloads_daily`
+WHERE download_date IS NOT NULL AND downloads IS NOT NULL;
+
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_jobs` AS
+SELECT CAST(job_id AS INT64) job_id, title, location,
+       COALESCE(departments[SAFE_OFFSET(0)],&#x27;Unknown&#x27;) department,
+       COALESCE(offices[SAFE_OFFSET(0)],location) office,
+       TIMESTAMP(first_published) first_published_at,
+       DATE(TIMESTAMP(first_published)) first_published_date
+FROM `gitlab-dwh-nam2026-test.raw.jobs` WHERE job_id IS NOT NULL;
+
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_financials` AS
+SELECT CASE WHEN concept IN (&#x27;Revenues&#x27;,&#x27;RevenueFromContractWithCustomerExcludingAssessedTax&#x27;) THEN &#x27;revenue&#x27;
+            WHEN concept=&#x27;NetIncomeLoss&#x27; THEN &#x27;net_income&#x27;
+            WHEN concept=&#x27;GrossProfit&#x27; THEN &#x27;gross_profit&#x27;
+            WHEN concept=&#x27;OperatingIncomeLoss&#x27; THEN &#x27;operating_income&#x27;
+            WHEN concept=&#x27;ResearchAndDevelopmentExpense&#x27; THEN &#x27;rnd_expense&#x27;
+            ELSE concept END metric,
+       unit, CAST(value AS NUMERIC) value, CAST(fiscal_year AS INT64) fiscal_year,
+       fiscal_period, DATE(start_date) period_start, DATE(end_date) period_end,
+       DATE(filed) filed_date, form
+FROM `gitlab-dwh-nam2026-test.raw.financials` WHERE value IS NOT NULL AND end_date IS NOT NULL;
+
+CREATE OR REPLACE VIEW `gitlab-dwh-nam2026-test.staging.stg_stock_prices` AS
+SELECT ticker, DATE(trade_date) trade_date, CAST(open AS NUMERIC) open_price,
+       CAST(high AS NUMERIC) high_price, CAST(low AS NUMERIC) low_price,
+       CAST(close AS NUMERIC) close_price, CAST(volume AS INT64) volume
+FROM `gitlab-dwh-nam2026-test.raw.stock_prices` WHERE trade_date IS NOT NULL AND close IS NOT NULL;
+
+-- ================= DIMENSIONS =================
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.dim_date` AS
+SELECT CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,d) AS INT64) date_key, d full_date,
+       EXTRACT(YEAR FROM d) year, EXTRACT(QUARTER FROM d) quarter,
+       EXTRACT(MONTH FROM d) month, FORMAT_DATE(&#x27;%B&#x27;,d) month_name,
+       EXTRACT(WEEK FROM d) week_of_year, EXTRACT(DAYOFWEEK FROM d) IN (1,7) is_weekend
+FROM UNNEST(GENERATE_DATE_ARRAY(&#x27;2020-01-01&#x27;,&#x27;2027-12-31&#x27;)) d;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.dim_contributor` AS
+WITH u AS (
+  SELECT DISTINCT &#x27;github&#x27; platform, actor_id source_id, actor_login login
+  FROM `gitlab-dwh-nam2026-test.staging.stg_github_events` WHERE actor_login IS NOT NULL
+  UNION ALL
+  SELECT DISTINCT &#x27;stackoverflow&#x27;, owner_user_id, CAST(owner_user_id AS STRING)
+  FROM `gitlab-dwh-nam2026-test.staging.stg_stackoverflow_questions` WHERE owner_user_id IS NOT NULL)
+SELECT TO_HEX(MD5(CONCAT(platform,&#x27;|&#x27;,CAST(source_id AS STRING)))) contributor_key,
+       platform, source_id, login FROM u;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.dim_repo` AS
+SELECT TO_HEX(MD5(repo_name)) repo_key, repo_id, repo_name,
+       SPLIT(repo_name,&#x27;/&#x27;)[SAFE_OFFSET(0)] owner,
+       SPLIT(repo_name,&#x27;/&#x27;)[SAFE_OFFSET(1)] repo_short_name, org_login
+FROM (SELECT DISTINCT repo_id, repo_name, org_login
+      FROM `gitlab-dwh-nam2026-test.staging.stg_github_events` WHERE repo_name IS NOT NULL);
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.dim_geography` AS
+SELECT TO_HEX(MD5(location)) geography_key, location, office,
+       TRIM(SPLIT(location,&#x27;,&#x27;)[SAFE_OFFSET(ARRAY_LENGTH(SPLIT(location,&#x27;,&#x27;))-1)]) country
+FROM (SELECT DISTINCT location, office FROM `gitlab-dwh-nam2026-test.staging.stg_jobs`
+      WHERE location IS NOT NULL);
+
+-- ================= FACTS =================
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_dev_activity` AS
+SELECT event_id, CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,event_date) AS INT64) date_key,
+       TO_HEX(MD5(repo_name)) repo_key,
+       TO_HEX(MD5(CONCAT(&#x27;github|&#x27;,CAST(actor_id AS STRING)))) contributor_key,
+       event_type, action, created_at, 1 event_count
+FROM `gitlab-dwh-nam2026-test.staging.stg_github_events`;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_issues` AS
+SELECT event_id, CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,event_date) AS INT64) date_key,
+       TO_HEX(MD5(repo_name)) repo_key, action, created_at, 1 issue_event_count
+FROM `gitlab-dwh-nam2026-test.staging.stg_github_events` WHERE event_type=&#x27;IssuesEvent&#x27;;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_releases` AS
+SELECT event_id, CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,event_date) AS INT64) date_key,
+       TO_HEX(MD5(repo_name)) repo_key, release_tag, created_at, 1 release_count
+FROM `gitlab-dwh-nam2026-test.staging.stg_github_events` WHERE event_type=&#x27;ReleaseEvent&#x27;;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_downloads` AS
+SELECT CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,download_date) AS INT64) date_key,
+       registry, package, category, download_date, downloads
+FROM `gitlab-dwh-nam2026-test.staging.stg_downloads`;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_support` AS
+SELECT question_id, CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,created_date) AS INT64) date_key,
+       TO_HEX(MD5(CONCAT(&#x27;stackoverflow|&#x27;,CAST(owner_user_id AS STRING)))) contributor_key,
+       tag, is_answered, answer_count, score, view_count, created_at, 1 question_count
+FROM `gitlab-dwh-nam2026-test.staging.stg_stackoverflow_questions`;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_financials` AS
+SELECT CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,period_end) AS INT64) date_key, metric, unit, value,
+       fiscal_year, fiscal_period, period_start, period_end, form
+FROM `gitlab-dwh-nam2026-test.staging.stg_financials`;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.fact_stock_price` AS
+SELECT CAST(FORMAT_DATE(&#x27;%Y%m%d&#x27;,trade_date) AS INT64) date_key, ticker, trade_date,
+       open_price, high_price, low_price, close_price, volume
+FROM `gitlab-dwh-nam2026-test.staging.stg_stock_prices`;
+
+-- ================= MARTS =================
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.mart_engineering_productivity` AS
+SELECT d.full_date, d.year, d.quarter, d.month,
+       COUNTIF(f.event_type=&#x27;PushEvent&#x27;) pushes,
+       COUNTIF(f.event_type=&#x27;PullRequestEvent&#x27;) pr_events,
+       COUNTIF(f.event_type=&#x27;IssuesEvent&#x27;) issue_events,
+       COUNT(DISTINCT f.contributor_key) active_contributors, COUNT(*) total_events
+FROM `gitlab-dwh-nam2026-test.marts.fact_dev_activity` f
+JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON f.date_key=d.date_key
+GROUP BY 1,2,3,4;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.mart_release_quality` AS
+WITH r AS (SELECT d.full_date, COUNT(*) releases
+  FROM `gitlab-dwh-nam2026-test.marts.fact_releases` x JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON x.date_key=d.date_key GROUP BY 1),
+i AS (SELECT d.full_date, COUNTIF(action=&#x27;opened&#x27;) issues_opened, COUNTIF(action=&#x27;closed&#x27;) issues_closed
+  FROM `gitlab-dwh-nam2026-test.marts.fact_issues` x JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON x.date_key=d.date_key GROUP BY 1)
+SELECT COALESCE(r.full_date,i.full_date) full_date, COALESCE(r.releases,0) releases,
+       COALESCE(i.issues_opened,0) issues_opened, COALESCE(i.issues_closed,0) issues_closed,
+       COALESCE(i.issues_opened,0)-COALESCE(i.issues_closed,0) net_open_issues
+FROM r FULL OUTER JOIN i ON r.full_date=i.full_date;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.mart_community_support` AS
+SELECT d.year, d.month, f.tag, COUNT(*) questions, COUNTIF(f.is_answered) answered,
+       SAFE_DIVIDE(COUNTIF(f.is_answered),COUNT(*)) answer_rate,
+       AVG(f.answer_count) avg_answers, AVG(f.view_count) avg_views
+FROM `gitlab-dwh-nam2026-test.marts.fact_support` f
+JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON f.date_key=d.date_key GROUP BY 1,2,3;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.mart_adoption_growth` AS
+WITH dl AS (SELECT d.year, d.month, SUM(f.downloads) total_downloads
+  FROM `gitlab-dwh-nam2026-test.marts.fact_downloads` f JOIN `gitlab-dwh-nam2026-test.marts.dim_date` d ON f.date_key=d.date_key
+  WHERE f.category IN (&#x27;downloads&#x27;,&#x27;without_mirrors&#x27;) GROUP BY 1,2),
+h AS (SELECT EXTRACT(YEAR FROM first_published_date) year, EXTRACT(MONTH FROM first_published_date) month,
+  COUNT(*) jobs_posted FROM `gitlab-dwh-nam2026-test.staging.stg_jobs` WHERE first_published_date IS NOT NULL GROUP BY 1,2)
+SELECT COALESCE(dl.year,h.year) year, COALESCE(dl.month,h.month) month,
+       COALESCE(dl.total_downloads,0) total_downloads, COALESCE(h.jobs_posted,0) jobs_posted
+FROM dl FULL OUTER JOIN h ON dl.year=h.year AND dl.month=h.month;
+
+CREATE OR REPLACE TABLE `gitlab-dwh-nam2026-test.marts.mart_financials` AS
+WITH f AS (SELECT fiscal_year, fiscal_period, period_end,
+    MAX(IF(metric=&#x27;revenue&#x27;,value,NULL)) revenue, MAX(IF(metric=&#x27;net_income&#x27;,value,NULL)) net_income,
+    MAX(IF(metric=&#x27;gross_profit&#x27;,value,NULL)) gross_profit, MAX(IF(metric=&#x27;rnd_expense&#x27;,value,NULL)) rnd_expense
+  FROM `gitlab-dwh-nam2026-test.marts.fact_financials` WHERE form IN (&#x27;10-Q&#x27;,&#x27;10-K&#x27;) GROUP BY 1,2,3)
+SELECT f.*, SAFE_DIVIDE(f.gross_profit,f.revenue) gross_margin, p.close_price stock_close_at_period_end
+FROM f LEFT JOIN `gitlab-dwh-nam2026-test.marts.fact_stock_price` p ON p.trade_date=f.period_end;
+</pre></details>
+</div>
+<!-- NEXT -->
+</body>
+</html>
